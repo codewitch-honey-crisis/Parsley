@@ -31,9 +31,21 @@ namespace ES5RegexLexing
     {
         public const int DefaultTabWidth = 4;
 
-        // Flat table layout (see Luthor's Compiler.cs):
-        //   dfa[0]  newline code unit (for ^ and $), then per state:
-        //   accept, bol, eol, n, n x (min, max, target)
+        // Flat table layout (see Luthor's Compiler.cs): dfa[0] is the newline code unit (for ^ and $),
+        // then per state: a header h (h >= 0: range count h >> 4; h < 0: the count follows) whose
+        // low bits say which of accept, bol and eol follow (1, 2, 4), then the ranges, sorted:
+        // min, max, delta, or -(c + 1), delta for a single code unit c. Jumps are relative to the state.
+
+        /// <summary>Decodes the header of the state at <paramref name="s"/>. Returns the offset of its first range.</summary>
+        static int Header(int[] dfa, int s, out int count, out int accept, out int bol, out int eol)
+        {
+            int h = dfa[s], p = s + 1;
+            count = h >= 0 ? h >> 4 : dfa[p++];
+            accept = (h & 1) != 0 ? dfa[p++] : -1;
+            bol = (h & 2) != 0 ? s + dfa[p++] : -1;
+            eol = (h & 4) != 0 ? s + dfa[p++] : -1;
+            return p;
+        }
 
         /// <summary>Longest match at the start of <paramref name="text"/>. Returns (symbol or -1, length in units).</summary>
         public static (int Token, int Length) Match<T>(int[] dfa, ref T text, bool atLineStart) where T : struct, ILuthorUnitSource
@@ -43,13 +55,22 @@ namespace ES5RegexLexing
             while (true)
             {
                 int c = text.Peek(i);                                                          // -1 at end of input
-                if (bol && dfa[state + 1] != -1) state = dfa[state + 1];                       // ^
-                if ((c == -1 || c == dfa[0]) && dfa[state + 2] != -1) state = dfa[state + 2]; // $
-                if (dfa[state] != -1) { accept = dfa[state]; length = i; }
+                int r = Header(dfa, state, out int count, out int acc, out int toBol, out int toEol);
+                if (bol && toBol != -1)                                                        // ^
+                    r = Header(dfa, state = toBol, out count, out acc, out toBol, out toEol);
+                if ((c == -1 || c == dfa[0]) && toEol != -1)                                   // $
+                    r = Header(dfa, state = toEol, out count, out acc, out toBol, out toEol);
+                if (acc != -1) { accept = acc; length = i; }
                 if (c == -1) break;
-                int next = -1, r = state + 4;                                                  // (min, max, target) triples, sorted
-                for (int k = 0; k < dfa[state + 3] && c >= dfa[r]; k++, r += 3)
-                    if (c <= dfa[r + 1]) { next = dfa[r + 2]; break; }
+                int next = -1;
+                for (int k = 0; k < count; k++)
+                {
+                    int lo = dfa[r++], hi;
+                    if (lo < 0) { lo = -lo - 1; hi = lo; } else hi = dfa[r++];
+                    if (c < lo) break;
+                    if (c <= hi) { next = state + dfa[r]; break; }
+                    r++;
+                }
                 if (next == -1) break;
                 state = next;
                 bol = c == dfa[0];
@@ -296,20 +317,18 @@ namespace ES5RegexLexing
     static class ES5RegexLexer
     {
         private static int[] _dfa = {
-            10, -1, -1, -1, 5, 0, 46, 20, 47, 47, 24, 48, 55295, 20, 55296, 56319, 
-            61, 56320, 65535, 20, 1, -1, -1, 0, 1, -1, -1, 11, 0, 9, 68, 11, 
-            12, 68, 14, 41, 68, 43, 46, 68, 48, 90, 68, 91, 91, 105, 92, 92, 
-            136, 93, 8231, 68, 8234, 55295, 68, 55296, 56319, 158, 57344, 65535, 68, 1, -1, -1, 
-            1, 56320, 57343, 20, -1, -1, -1, 11, 0, 9, 68, 11, 12, 68, 14, 46, 
-            68, 47, 47, 165, 48, 90, 68, 91, 91, 105, 92, 92, 136, 93, 8231, 68, 
-            8234, 55295, 68, 55296, 56319, 158, 57344, 65535, 68, -1, -1, -1, 9, 0, 9, 105, 
-            11, 12, 105, 14, 91, 105, 92, 92, 184, 93, 93, 68, 94, 8231, 105, 8234, 
-            55295, 105, 55296, 56319, 206, 57344, 65535, 105, -1, -1, -1, 6, 0, 9, 68, 11, 
-            12, 68, 14, 8231, 68, 8234, 55295, 68, 55296, 56319, 158, 57344, 65535, 68, -1, -1, 
-            -1, 1, 56320, 57343, 68, 0, -1, -1, 5, 36, 36, 165, 48, 57, 165, 65, 
-            90, 165, 95, 95, 165, 97, 122, 165, -1, -1, -1, 6, 0, 9, 105, 11, 
-            12, 105, 14, 8231, 105, 8234, 55295, 105, 55296, 56319, 206, 57344, 65535, 105, -1, -1, 
-            -1, 1, 56320, 57343, 105
+            10, 88, 0, 46, 15, -48, 17, 48, 55295, 15, 55296, 56319, 53, 56320, 65535, 15, 
+            1, 1, -15, 11, 1, 0, 9, 41, 11, 12, 41, 14, 41, 41, 43, 46, 
+            41, 48, 90, 41, 91, 91, 76, 92, 92, 105, 93, 8231, 41, 8234, 55295, 41, 
+            55296, 56319, 124, 57344, 65535, 41, 17, 1, 56320, 57343, -38, -16, 11, 0, 9, 0, 
+            11, 12, 0, 14, 46, 0, 47, 47, 87, 48, 90, 0, 91, 91, 35, 92, 
+            92, 64, 93, 8231, 0, 8234, 55295, 0, 55296, 56319, 83, 57344, 65535, 0, -16, 9, 
+            0, 9, 0, 11, 12, 0, 14, 91, 0, 92, 92, 67, 93, 93, -35, 94, 
+            8231, 0, 8234, 55295, 0, 55296, 56319, 86, 57344, 65535, 0, 96, 0, 9, -64, 11, 
+            12, -64, 14, 8231, -64, 8234, 55295, -64, 55296, 56319, 19, 57344, 65535, -64, 16, 56320, 
+            57343, -83, 89, 0, -37, 0, 48, 57, 0, 65, 90, 0, -96, 0, 97, 122, 
+            0, 96, 0, 9, -67, 11, 12, -67, 14, 8231, -67, 8234, 55295, -67, 55296, 56319, 
+            19, 57344, 65535, -67, 16, 56320, 57343, -86
         };
         public static global::System.Collections.Generic.IEnumerable<global::Parsley.Runtime.Token> Tokenize(global::System.IO.TextReader reader, long position = 0, int line = 1, int column = 1, int tabWidth = 4) {
             foreach(var tok in global::ES5RegexLexing.LuthorRuntime.Tokenize(_dfa, reader, tabWidth, position, line, column))

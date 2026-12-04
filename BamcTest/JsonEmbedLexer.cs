@@ -31,9 +31,21 @@ namespace BamcTest
     {
         public const int DefaultTabWidth = 4;
 
-        // Flat table layout (see Luthor's Compiler.cs):
-        //   dfa[0]  newline code unit (for ^ and $), then per state:
-        //   accept, bol, eol, n, n x (min, max, target)
+        // Flat table layout (see Luthor's Compiler.cs): dfa[0] is the newline code unit (for ^ and $),
+        // then per state: a header h (h >= 0: range count h >> 4; h < 0: the count follows) whose
+        // low bits say which of accept, bol and eol follow (1, 2, 4), then the ranges, sorted:
+        // min, max, delta, or -(c + 1), delta for a single code unit c. Jumps are relative to the state.
+
+        /// <summary>Decodes the header of the state at <paramref name="s"/>. Returns the offset of its first range.</summary>
+        static int Header(int[] dfa, int s, out int count, out int accept, out int bol, out int eol)
+        {
+            int h = dfa[s], p = s + 1;
+            count = h >= 0 ? h >> 4 : dfa[p++];
+            accept = (h & 1) != 0 ? dfa[p++] : -1;
+            bol = (h & 2) != 0 ? s + dfa[p++] : -1;
+            eol = (h & 4) != 0 ? s + dfa[p++] : -1;
+            return p;
+        }
 
         /// <summary>Longest match at the start of <paramref name="text"/>. Returns (symbol or -1, length in units).</summary>
         public static (int Token, int Length) Match<T>(int[] dfa, ref T text, bool atLineStart) where T : struct, ILuthorUnitSource
@@ -43,13 +55,22 @@ namespace BamcTest
             while (true)
             {
                 int c = text.Peek(i);                                                          // -1 at end of input
-                if (bol && dfa[state + 1] != -1) state = dfa[state + 1];                       // ^
-                if ((c == -1 || c == dfa[0]) && dfa[state + 2] != -1) state = dfa[state + 2]; // $
-                if (dfa[state] != -1) { accept = dfa[state]; length = i; }
+                int r = Header(dfa, state, out int count, out int acc, out int toBol, out int toEol);
+                if (bol && toBol != -1)                                                        // ^
+                    r = Header(dfa, state = toBol, out count, out acc, out toBol, out toEol);
+                if ((c == -1 || c == dfa[0]) && toEol != -1)                                   // $
+                    r = Header(dfa, state = toEol, out count, out acc, out toBol, out toEol);
+                if (acc != -1) { accept = acc; length = i; }
                 if (c == -1) break;
-                int next = -1, r = state + 4;                                                  // (min, max, target) triples, sorted
-                for (int k = 0; k < dfa[state + 3] && c >= dfa[r]; k++, r += 3)
-                    if (c <= dfa[r + 1]) { next = dfa[r + 2]; break; }
+                int next = -1;
+                for (int k = 0; k < count; k++)
+                {
+                    int lo = dfa[r++], hi;
+                    if (lo < 0) { lo = -lo - 1; hi = lo; } else hi = dfa[r++];
+                    if (c < lo) break;
+                    if (c <= hi) { next = state + dfa[r]; break; }
+                    r++;
+                }
                 if (next == -1) break;
                 state = next;
                 bol = c == dfa[0];
@@ -296,35 +317,28 @@ namespace BamcTest
     static class JsonEmbedLexer
     {
         private static int[] _dfa = {
-            10, -1, -1, -1, 30, 0, 8, 95, 9, 9, 99, 10, 31, 95, 32, 32, 
-            99, 33, 33, 95, 34, 34, 109, 35, 43, 95, 44, 44, 137, 45, 45, 141, 
-            46, 47, 95, 48, 48, 151, 49, 57, 164, 58, 58, 180, 59, 90, 95, 91, 
-            91, 184, 92, 92, 95, 93, 93, 188, 94, 101, 95, 102, 102, 192, 103, 109, 
-            95, 110, 110, 199, 111, 115, 95, 116, 116, 206, 117, 122, 95, 123, 123, 213, 
-            124, 124, 95, 125, 125, 217, 126, 55295, 95, 55296, 56319, 221, 56320, 65535, 95, 12, 
-            -1, -1, 0, 11, -1, -1, 2, 9, 9, 99, 32, 32, 99, 12, -1, -1, 
-            8, 0, 9, 228, 11, 33, 228, 34, 34, 256, 35, 91, 228, 92, 92, 260, 
-            93, 55295, 228, 55296, 56319, 291, 57344, 65535, 228, 10, -1, -1, 0, 12, -1, -1, 
-            2, 48, 48, 151, 49, 57, 164, 0, -1, -1, 3, 46, 46, 298, 69, 69, 
-            305, 101, 101, 305, 0, -1, -1, 4, 46, 46, 298, 48, 57, 164, 69, 69, 
-            305, 101, 101, 305, 9, -1, -1, 0, 5, -1, -1, 0, 6, -1, -1, 0, 
-            12, -1, -1, 1, 97, 97, 318, 12, -1, -1, 1, 117, 117, 325, 12, -1, 
-            -1, 1, 114, 114, 332, 7, -1, -1, 0, 8, -1, -1, 0, 12, -1, -1, 
-            1, 56320, 57343, 95, -1, -1, -1, 8, 0, 9, 228, 11, 33, 228, 34, 34, 
-            256, 35, 91, 228, 92, 92, 260, 93, 55295, 228, 55296, 56319, 291, 57344, 65535, 228, 
-            1, -1, -1, 0, -1, -1, -1, 9, 34, 34, 228, 47, 47, 228, 92, 92, 
-            228, 98, 98, 228, 102, 102, 228, 110, 110, 228, 114, 114, 228, 116, 116, 228, 
-            117, 117, 339, -1, -1, -1, 1, 56320, 57343, 228, -1, -1, -1, 1, 48, 57, 
-            352, -1, -1, -1, 3, 43, 43, 365, 45, 45, 365, 48, 57, 372, -1, -1, 
-            -1, 1, 108, 108, 379, -1, -1, -1, 1, 108, 108, 386, -1, -1, -1, 1, 
-            117, 117, 393, -1, -1, -1, 3, 48, 57, 400, 65, 70, 400, 97, 102, 400, 
-            0, -1, -1, 3, 48, 57, 352, 69, 69, 305, 101, 101, 305, -1, -1, -1, 
-            1, 48, 57, 372, 0, -1, -1, 1, 48, 57, 372, -1, -1, -1, 1, 115, 
-            115, 413, -1, -1, -1, 1, 108, 108, 420, -1, -1, -1, 1, 101, 101, 424, 
-            -1, -1, -1, 3, 48, 57, 428, 65, 70, 428, 97, 102, 428, -1, -1, -1, 
-            1, 101, 101, 441, 4, -1, -1, 0, 2, -1, -1, 0, -1, -1, -1, 3, 
-            48, 57, 445, 65, 70, 445, 97, 102, 445, 3, -1, -1, 0, -1, -1, -1, 
-            3, 48, 57, 228, 65, 70, 228, 97, 102, 228
+            10, -16, 30, 0, 8, 92, 9, 9, 94, 10, 31, 92, 32, 32, 94, 33, 
+            33, 92, 34, 34, 100, 35, 43, 92, 44, 44, 125, 45, 45, 127, 46, 47, 
+            92, 48, 48, 134, 49, 57, 142, 58, 58, 153, 59, 90, 92, 91, 91, 155, 
+            92, 92, 92, 93, 93, 157, 94, 101, 92, 102, 102, 159, 103, 109, 92, 110, 
+            110, 163, 111, 115, 92, 116, 116, 167, 117, 122, 92, 123, 123, 171, 124, 124, 
+            92, 125, 125, 173, 126, 55295, 92, 55296, 56319, 175, 56320, 65535, 92, 1, 12, 41, 
+            11, -10, 0, -33, 0, -7, 8, 12, 0, 9, 80, 11, 33, 80, -35, 104, 
+            35, 91, 80, -93, 106, 93, 55295, 80, 55296, 56319, 135, 57344, 65535, 80, 1, 10, 
+            41, 12, -49, 7, 49, 57, 15, 57, 0, -47, 105, -70, 109, -102, 109, 73, 
+            0, -47, 97, 48, 57, 0, -70, 101, -102, 101, 1, 9, 1, 5, 1, 6, 
+            25, 12, -98, 92, 25, 12, -118, 91, 25, 12, -115, 90, 1, 7, 1, 8, 
+            17, 12, 56320, 57343, -83, -8, 8, 0, 9, 0, 11, 33, 0, -35, 24, 35, 
+            91, 0, -93, 26, 93, 55295, 0, 55296, 56319, 55, 57344, 65535, 0, 1, 1, -16, 
+            9, 34, 34, -26, 47, 47, -26, 92, 92, -26, 98, 98, -26, 102, 102, -26, 
+            110, 110, -26, 114, 114, -26, 116, 116, -26, 117, 117, 54, 16, 56320, 57343, -55, 
+            16, 48, 57, 31, 56, -44, 36, -46, 36, 48, 57, 40, 24, -109, 37, 24, 
+            -109, 37, 24, -118, 37, 48, 48, 57, 37, 65, 70, 37, 97, 102, 37, 57, 
+            0, 48, 57, 0, -70, -27, -102, -27, 16, 48, 57, 4, 17, 0, 48, 57, 
+            0, 24, -116, 19, 24, -109, 19, 24, -102, 18, 48, 48, 57, 17, 65, 70, 
+            17, 97, 102, 17, 24, -102, 17, 1, 4, 1, 2, 48, 48, 57, 12, 65, 
+            70, 12, 97, 102, 12, 1, 3, 48, 48, 57, -146, 65, 70, -146, 97, 102, 
+            -146
         };
         public static global::System.Collections.Generic.IEnumerable<global::Parsley.Runtime.Token> Tokenize(global::System.IO.TextReader reader, long position = 0, int line = 1, int column = 1, int tabWidth = 4) {
             foreach(var tok in global::BamcTest.LuthorRuntime.Tokenize(_dfa, reader, tabWidth, position, line, column))
