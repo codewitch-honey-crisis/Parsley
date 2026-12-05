@@ -68,7 +68,7 @@ namespace Parsley.Generator
                     /// </summary>
                     public string GrammarFile { get; }
                     /// <summary>
-                    /// Use Unicode character classes in the lexer. Defaults to false.
+                    /// Use Unicode character classes in the lexer, and allow Unicode categories such as \p{L}. Defaults to false.
                     /// </summary>
                     public bool UseUnicode { get; set; }
                     /// <summary>

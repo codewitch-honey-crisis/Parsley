@@ -21,7 +21,7 @@ Console.WriteLine(ExprCalc.Evaluate(tree)); // 49
 | Argument | |
 |---|---|
 | `grammarFile` | The `.xbnf` grammar, relative to the source file the attribute is in. If no file is there, the one AdditionalFile whose path ends with it is used. |
-| `UseUnicode` | Use Unicode character classes in the lexer (`parsley-luthor -u`). Default `false`. |
+| `UseUnicode` | Use Unicode character classes in the lexer, and allow Unicode categories such as `\p{L}` and `\p{Lu}` (`parsley-luthor -u`). Default `false`. |
 | `HasLexer` | Generate the lexer. Default `true`. When `false`, no lexer, `Tokenize`, or text `Parse` overloads are generated: feed `Parse`/`TryParse` tokens from a lexer of your own. It doesn't apply to a grammar with islands or terminals from other lexers, which always gets all its lexers, its own included: `false` is ignored there, with a warning (PARSLEY009). |
 | `HasLinePragmas` | Write `#line` directives that map the code copied from the grammar (semantic actions, `type` and `state`, `@using`) back to it, so compiler errors and the debugger go to the grammar (`parsley -n` turns them off). Default `true`. |
 | `Engine` | `ParserEngine.Auto` (the lightest the grammar allows), `LL1`, `LLk` or `AllStar` (`parsley -e`). Default `Auto`. |

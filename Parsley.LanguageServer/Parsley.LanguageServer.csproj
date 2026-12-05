@@ -18,12 +18,7 @@
     <Authors>honey the codewitch</Authors>
     <Copyright>Copyright (C) 2026 by honey the codewitch</Copyright>
     <Description>Language server for Parsley's XBNF grammars</Description>
-    <!-- ahead of Directory.Build.props's version: the lookahead glyphs and analysis on open came after 3.0.0 -->
-    <Version>3.1.1</Version>
-    <PackageVersion>3.1.1</PackageVersion>
-    <AssemblyVersion>3.1.1.0</AssemblyVersion>
-    <FileVersion>3.1.1.0</FileVersion>
-    <InformationalVersion>3.1.1</InformationalVersion>
+    <!-- the version comes from Directory.Build.props, the same as the rest of Parsley -->
   </PropertyGroup>
 
   <!-- Parsley: everything but the command line tool -->

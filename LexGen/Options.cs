@@ -7,7 +7,7 @@ internal partial class Options
     public TextReader Input { get; set; } = Console.In;
     [CmdArg(ShortName ='o', Description = "The path to the ouput code file.", ValueName = "code-file",Required =false)]
     public TextWriter Output { get; set; } = Console.Out;
-    [CmdArg(ShortName ='u', ValueName = "unicode", Description = "Use Unicode character classes.",Required =false)]
+    [CmdArg(ShortName ='u', ValueName = "unicode", Description = "Use Unicode character classes and categories.",Required =false)]
     public bool Unicode = false;
     [CmdArg(ShortName = 'n', ValueName = "namespace", Description = "Use the given namespace. Defaults to no namespace.", Required = false)]
     public string? Namespace = null;
