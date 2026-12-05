@@ -42,23 +42,55 @@ Name<entry="Alias.Rule", after="t">;          // an island: no body
 - **Names** start with a letter or `_`, then letters, digits or `_`. They are case-sensitive.
 - **Rule order** matters in three places: the first non-terminal is the start symbol unless one is marked `start`; terminals are numbered in the order they're declared; and the lexer usually breaks ties between equal-length matches by declaration order.
 
-The syntax of XBNF itself, written in XBNF:
+The syntax of XBNF itself, written in XBNF. Parsley accepts this as a grammar (it's LL(2)), and it reads every grammar in this repository as the reader does:
 
 ```xbnf
-File<start>= { Directive | Rule };
-Directive= "@" name [ name ] ( literal | number ) ";";   // the second name only for @external and @lexer
-Rule= name [ Attributes ] ( "=" Expression [ "=>" Action ] | ) ";";   // no body only for an island
-Action= "{" … "}";                           // C#, read up to its matching brace
-Expression= Sequence { "|" Sequence };
-Sequence= { Primary [ Attributes ] };        // an empty sequence matches nothing
-Primary= name | literal | pattern
-       | "(" Expression ")"                  // group
-       | "[" Expression "]"                  // optional
-       | "{" Expression "}" [ "+" ];         // zero or more, or one or more
-Attributes= "<" [ Attribute { "," Attribute } ] ">";
-Attribute= name [ "=" Value ];
-Value= literal | number | name;              // true, false, or a bare word read as a string
+@lexer Action "XbnfActionLexer";
+
+Xbnf<start>= { Directive | Rule };
+Directive= at identifier [ identifier ] Value semi;   // the second name only for @external and @lexer
+Rule= identifier [ Attributes ] ( eq Expression [ arrow action ] | ) semi;   // no body only for an island
+Expression= Sequence { bar Sequence };
+Sequence= { Item };                                   // an empty sequence matches nothing
+Item= Primary [ Attributes ];
+Primary<collapsed>= identifier | literal | pattern | Group | Optional | Repeat;
+Group= lparen Expression rparen;
+Optional= lbracket Expression rbracket;
+Repeat= lbrace Expression ( rbrace | rbrace_plus );   // zero or more, or one or more
+Attributes= lt [ Attribute { comma Attribute } ] gt;
+Attribute= identifier [ eq Value ];
+Value<collapsed>= literal | number | identifier;      // true, false, or a bare word read as a string
+
+at= "@";
+arrow= "=>";
+eq= "=";
+semi<sync>= ";";
+bar= "|";
+lparen= "(";
+rparen= ")";
+lbracket= "[";
+rbracket= "]";
+lbrace= "{";
+rbrace_plus= "}+";                                    // one token: no space before the +
+rbrace= "}";
+lt= "<";
+gt= ">";
+comma= ",";
+identifier= '(?u)[\p{L}_][\p{L}\p{Nd}_]*';
+number= '[\-.0-9][\-+.eE0-9]*';                       // read loosely, checked afterward
+literal= '"([^"\\\n]|\\([nrtfvb0\\"\'/]|u[0-9A-Fa-f]{4}))*"';
+pattern= '\'([^\'\\\n]|\\(.|\n))*\'';
+// C# from "{" to its matching "}", read by a hand-written lexer: the pattern is only a placeholder
+action<lexer=Action, on="lbrace", when="ActionCanStart">= '\{[^}]*\}';
+whitespace<hidden>= '(?u)[\t-\r\x85\p{Z}]+';
+line_comment<hidden>= '//[^\n]*';
+block_comment<hidden>= '/\*([^*]|\*+[^*/])*\*+/';
 ```
+
+Two things here aren't the grammar's to say, and the reader checks them once a piece is read:
+
+- **A semantic action can't be described by a regular expression**, since its braces nest and a brace in a C# string or comment doesn't count. So `action` comes from [another lexer](#terminals-from-other-lexers): `XbnfActionLexer`, which reads C# up to the matching brace, takes over at a `{` that follows `=>`.
+- **The reader checks some things after it reads them**, and this grammar leaves those checks to whatever walks its tree: only `@external` and `@lexer` take an alias, `@maxk` is a whole number, `@lexer`'s argument is quoted, a number is well formed, `null` isn't a value, and only an island has no body.
 
 ## Expressions
 
